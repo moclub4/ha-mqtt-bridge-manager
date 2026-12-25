@@ -11,7 +11,7 @@ class BridgeConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             await self.async_set_unique_id(f"{user_input[CONF_HOST]}:{user_input[CONF_PORT]}/{user_input[CONF_PREFIX]}")
             self._abort_if_unique_id_configured()
-            return self.async_create_entry(title=f"MQTT Bridge → {user_input[CONF_HOST]}", data=user_input)
+            return self.async_create_entry(title=f"{user_input.get('connection_name', '').strip() or user_input[CONF_PREFIX]} → {user_input[CONF_HOST]}", data=user_input)
         schema = vol.Schema({
             vol.Required(CONF_HOST): str,
             vol.Required(CONF_PORT, default=DEFAULT_PORT): vol.All(vol.Coerce(int), vol.Range(min=1, max=65535)),
@@ -19,6 +19,7 @@ class BridgeConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             vol.Optional(CONF_PASSWORD, default=""): str,
             vol.Required(CONF_PREFIX, default=DEFAULT_PREFIX): str,
             vol.Required(CONF_TLS, default=False): bool,
+            vol.Optional("connection_name", default=""): str,
         })
         return self.async_show_form(step_id="user", data_schema=schema)
 
@@ -51,6 +52,7 @@ class BridgeOptionsFlow(config_entries.OptionsFlow):
             vol.Required(CONF_PREFIX, default=current[CONF_PREFIX]): str,
             vol.Required(CONF_TLS, default=current.get(CONF_TLS, False)): bool,
             vol.Required("require_destination_monitor", default=current.get("require_destination_monitor", False)): bool,
+            vol.Optional("connection_name", default=current.get("connection_name", "")): str,
             vol.Optional("default_device_name", default=current.get("default_device_name", "HA MQTT Bridge")): str,
             vol.Optional("default_device_identifier", default=current.get("default_device_identifier", f"ha_bridge_{self.config_entry.entry_id}")): str,
             vol.Optional(CONF_ENTITIES, default=current.get(CONF_ENTITIES, [])):

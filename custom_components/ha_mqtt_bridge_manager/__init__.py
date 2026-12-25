@@ -46,7 +46,7 @@ class BridgePublisher:
         self.client.on_disconnect = self._on_disconnect
         self.unsubscribe = None
         self._connected = False
-        self._published = set()
+        self._published_payloads = {}
         self._availability_topic = f"{self.prefix}/bridge/status"
         self.client.will_set(self._availability_topic, "offline", qos=1, retain=True)
 
@@ -54,7 +54,7 @@ class BridgePublisher:
         return re.sub(r"[^a-zA-Z0-9_-]", "_", entity_id)
 
     def _discovery_topic(self, entity_id):
-        domain = entity_id.split(".", 1)[0]
+        domain = "binary_sensor" if entity_id.startswith("input_boolean.") else entity_id.split(".", 1)[0]
         return f"homeassistant/{domain}/ha_bridge_{self.entry.entry_id[:8]}/{self._topic(entity_id)}/config"
 
     def _on_connect(self, client, userdata, flags, reason_code, properties):
@@ -130,7 +130,7 @@ class BridgePublisher:
         if not self._connected:
             return
         domain = entity_id.split(".", 1)[0]
-        if domain not in ("sensor", "binary_sensor"):
+        if domain not in ("sensor", "binary_sensor", "input_boolean"):
             _LOGGER.warning("MQTT bridge unsupported entity domain: %s", entity_id)
             return
         state = self.hass.states.get(entity_id)
@@ -149,14 +149,15 @@ class BridgePublisher:
             "payload_not_available": "offline",
             "device": self._device_info(entity_id),
         }
-        if domain == "binary_sensor":
+        if domain in ("binary_sensor", "input_boolean"):
             payload.update({"payload_on": "on", "payload_off": "off"})
         for attr in ("device_class", "state_class", "unit_of_measurement", "icon"):
             if attr in state.attributes:
                 payload[attr] = state.attributes[attr]
-        if key not in self._published:
-            self.client.publish(self._discovery_topic(entity_id), json.dumps(payload), qos=1, retain=True)
-            self._published.add(key)
+        discovery_payload = json.dumps(payload, sort_keys=True)
+        if self._published_payloads.get(key) != discovery_payload:
+            self.client.publish(self._discovery_topic(entity_id), discovery_payload, qos=1, retain=True)
+            self._published_payloads[key] = discovery_payload
             _LOGGER.info("MQTT bridge discovery published: %s", entity_id)
         available = state.state not in ("unavailable", "unknown")
         self.client.publish(f"{self.prefix}/bridge/{key}/availability", "online" if available else "offline", qos=1, retain=True)

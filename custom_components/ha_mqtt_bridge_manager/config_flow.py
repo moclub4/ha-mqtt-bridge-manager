@@ -50,6 +50,7 @@ class BridgeOptionsFlow(config_entries.OptionsFlow):
             vol.Optional(CONF_PASSWORD, default=current.get(CONF_PASSWORD, "")): str,
             vol.Required(CONF_PREFIX, default=current[CONF_PREFIX]): str,
             vol.Required(CONF_TLS, default=current.get(CONF_TLS, False)): bool,
+            vol.Required("require_destination_monitor", default=current.get("require_destination_monitor", False)): bool,
             vol.Optional(CONF_ENTITIES, default=current.get(CONF_ENTITIES, [])):
                 selector.EntitySelector(selector.EntitySelectorConfig(multiple=True)),
         })

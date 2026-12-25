@@ -30,11 +30,18 @@ class BridgeConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 class BridgeOptionsFlow(config_entries.OptionsFlow):
     def __init__(self):
         self._settings = {}
+        self._entities = []
+        self._index = 0
+        self._mappings = {}
 
     async def async_step_init(self, user_input=None):
         if user_input is not None:
             self._settings = user_input
-            return await self.async_step_devices()
+            self._entities = list(user_input.get(CONF_ENTITIES, []))
+            self._mappings = dict(self.config_entry.options.get("device_mappings", {}))
+            self._mappings = {entity: mapping for entity, mapping in self._mappings.items() if entity in self._entities}
+            self._index = 0
+            return await self.async_step_device()
         current = {**self.config_entry.data, **self.config_entry.options}
         schema = vol.Schema({
             vol.Required(CONF_HOST, default=current[CONF_HOST]): str,
@@ -43,30 +50,48 @@ class BridgeOptionsFlow(config_entries.OptionsFlow):
             vol.Optional(CONF_PASSWORD, default=current.get(CONF_PASSWORD, "")): str,
             vol.Required(CONF_PREFIX, default=current[CONF_PREFIX]): str,
             vol.Required(CONF_TLS, default=current.get(CONF_TLS, False)): bool,
-            vol.Optional(CONF_ENTITIES, default=current.get(CONF_ENTITIES, [])): selector.EntitySelector(selector.EntitySelectorConfig(multiple=True)),
+            vol.Optional(CONF_ENTITIES, default=current.get(CONF_ENTITIES, [])):
+                selector.EntitySelector(selector.EntitySelectorConfig(multiple=True)),
         })
         return self.async_show_form(step_id="init", data_schema=schema)
 
-    async def async_step_devices(self, user_input=None):
-        """Assign each selected entity to a target MQTT device.
-
-        Use an existing MQTT Discovery identifier (e.g. fendt_515_sge)
-        to join an existing MQTT device, or choose a new identifier.
-        """
-        entities = self._settings.get(CONF_ENTITIES, [])
-        current = self.config_entry.options.get("device_mappings", {})
+    async def async_step_device(self, user_input=None):
+        """Configure one entity per screen so labels can be translated."""
         if user_input is not None:
-            mappings = {}
-            for index, entity_id in enumerate(entities):
-                identifier = user_input.get(f"device_id__{entity_id}", "").strip()
-                name = user_input.get(f"device_name__{entity_id}", "").strip()
-                if identifier:
-                    mappings[entity_id] = {"identifier": identifier, "name": name or identifier}
-            return self.async_create_entry(title="", data={**self._settings, "device_mappings": mappings})
-        fields = {}
-        for index, entity_id in enumerate(entities):
-            previous = current.get(entity_id, {})
-            fields[vol.Optional(f"device_id__{entity_id}", description={"suggested_value": previous.get("identifier", "")})] = str
-            fields[vol.Optional(f"device_name__{entity_id}", description={"suggested_value": previous.get("name", "")})] = str
-        return self.async_show_form(step_id="devices", data_schema=vol.Schema(fields),
-                                    description_placeholders={"entities": ", ".join(entities)})
+            entity_id = self._entities[self._index]
+            identifier = user_input.get("device_identifier", "").strip()
+            name = user_input.get("device_name", "").strip()
+            if identifier:
+                self._mappings[entity_id] = {
+                    "identifier": identifier,
+                    "name": name or identifier,
+                }
+            else:
+                self._mappings.pop(entity_id, None)
+            self._index += 1
+
+        if self._index >= len(self._entities):
+            return self.async_create_entry(
+                title="",
+                data={**self._settings, "device_mappings": self._mappings},
+            )
+
+        entity_id = self._entities[self._index]
+        previous = self._mappings.get(entity_id, {})
+        schema = vol.Schema({
+            vol.Optional("device_identifier", description={
+                "suggested_value": previous.get("identifier", "")
+            }): str,
+            vol.Optional("device_name", description={
+                "suggested_value": previous.get("name", "")
+            }): str,
+        })
+        return self.async_show_form(
+            step_id="device",
+            data_schema=schema,
+            description_placeholders={
+                "entity": entity_id,
+                "position": str(self._index + 1),
+                "total": str(len(self._entities)),
+            },
+        )

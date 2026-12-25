@@ -1,0 +1,27 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to destination MQTT broker",
+        "data": {
+          "host": "Broker hostname",
+          "port": "Port",
+          "username": "Username",
+          "password": "Password",
+          "prefix": "Topic prefix",
+          "tls": "Use TLS"
+        }
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Choose entities to publish",
+        "data": {
+          "entities": "Entities"
+        }
+      }
+    }
+  }
+}

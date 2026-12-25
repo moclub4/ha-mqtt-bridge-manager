@@ -6,6 +6,9 @@ import re
 import paho.mqtt.client as mqtt
 from homeassistant.core import callback, Event
 from homeassistant.const import EVENT_STATE_CHANGED
+from homeassistant.helpers.event import async_track_time_interval
+from datetime import timedelta
+from datetime import datetime, timezone
 
 from .const import DOMAIN, CONF_HOST, CONF_PORT, CONF_USERNAME, CONF_PASSWORD, CONF_PREFIX, CONF_ENTITIES, CONF_TLS
 
@@ -45,6 +48,7 @@ class BridgePublisher:
         self.client.on_connect_fail = self._on_connect_fail
         self.client.on_disconnect = self._on_disconnect
         self.unsubscribe = None
+        self.unsubscribe_heartbeat = None
         self._connected = False
         self._published_payloads = {}
         self._availability_topic = f"{self.prefix}/bridge/status"
@@ -69,6 +73,7 @@ class BridgePublisher:
         if self._connected:
             _LOGGER.info("MQTT bridge connected to %s:%s, prefix=%s, selected=%s", self.settings[CONF_HOST], self.settings[CONF_PORT], self.prefix, len(self.selected))
             self.client.publish(self._availability_topic, "online", qos=1, retain=True)
+            self._send_heartbeat()
             self.hass.loop.call_soon_threadsafe(self._publish_all)
         else:
             _LOGGER.error("MQTT bridge connection rejected: %s", reason_code)
@@ -83,6 +88,7 @@ class BridgePublisher:
     async def start(self):
         await self.hass.async_add_executor_job(self._connect)
         self.unsubscribe = self.hass.bus.async_listen(EVENT_STATE_CHANGED, self._state_changed)
+        self.unsubscribe_heartbeat = async_track_time_interval(self.hass, self._heartbeat_tick, timedelta(seconds=60))
         self._publish_all()
 
     def _connect(self):
@@ -90,7 +96,17 @@ class BridgePublisher:
         self.client.loop_start()
         _LOGGER.info("MQTT bridge connection started for %s:%s", self.settings[CONF_HOST], self.settings[CONF_PORT])
 
+    def _send_heartbeat(self):
+        if self._connected:
+            self.client.publish(f"{self.prefix}/bridge/heartbeat", datetime.now(timezone.utc).isoformat(), qos=1, retain=False)
+
+    @callback
+    def _heartbeat_tick(self, now):
+        self._send_heartbeat()
+
     async def stop(self):
+        if self.unsubscribe_heartbeat:
+            self.unsubscribe_heartbeat()
         if self.unsubscribe:
             self.unsubscribe()
         if self._connected:
@@ -150,7 +166,7 @@ class BridgePublisher:
             "unique_id": f"ha_bridge_{self.entry.entry_id}_{key}",
             "state_topic": state_topic,
             "json_attributes_topic": attributes_topic,
-            "availability": [{"topic": self._availability_topic, "payload_available": "online", "payload_not_available": "offline"}, {"topic": f"{self.prefix}/bridge/{key}/availability", "payload_available": "online", "payload_not_available": "offline"}],
+            "availability": [{"topic": self._availability_topic, "payload_available": "online", "payload_not_available": "offline"}, {"topic": f"{self.prefix}/bridge/monitored_status", "payload_available": "online", "payload_not_available": "offline"}, {"topic": f"{self.prefix}/bridge/{key}/availability", "payload_available": "online", "payload_not_available": "offline"}],
             "availability_mode": "all",
             "payload_available": "online",
             "payload_not_available": "offline",

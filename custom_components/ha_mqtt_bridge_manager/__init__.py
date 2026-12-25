@@ -40,6 +40,8 @@ class BridgePublisher:
         if entry.data.get(CONF_TLS):
             self.client.tls_set()
         self.client.on_connect = self._on_connect
+        self.client.on_connect_fail = self._on_connect_fail
+        self.client.on_disconnect = self._on_disconnect
         self.unsubscribe = None
         self._connected = False
         self._published = set()
@@ -56,8 +58,18 @@ class BridgePublisher:
     def _on_connect(self, client, userdata, flags, reason_code, properties):
         self._connected = not reason_code.is_failure
         if self._connected:
+            _LOGGER.info("MQTT bridge connected to %s:%s, prefix=%s, selected=%s", self.entry.data[CONF_HOST], self.entry.data[CONF_PORT], self.prefix, len(self.selected))
             self.client.publish(self._availability_topic, "online", qos=1, retain=True)
-            self.hass.add_job(self._publish_all)
+            self.hass.loop.call_soon_threadsafe(self._publish_all)
+        else:
+            _LOGGER.error("MQTT bridge connection rejected: %s", reason_code)
+
+    def _on_connect_fail(self, client, userdata):
+        _LOGGER.error("MQTT bridge cannot reach broker %s:%s; retrying", self.entry.data[CONF_HOST], self.entry.data[CONF_PORT])
+
+    def _on_disconnect(self, client, userdata, disconnect_flags, reason_code, properties):
+        self._connected = False
+        _LOGGER.warning("MQTT bridge disconnected: %s", reason_code)
 
     async def start(self):
         await self.hass.async_add_executor_job(self._connect)
@@ -67,6 +79,7 @@ class BridgePublisher:
     def _connect(self):
         self.client.connect_async(self.entry.data[CONF_HOST], self.entry.data[CONF_PORT], keepalive=60)
         self.client.loop_start()
+        _LOGGER.info("MQTT bridge connection started for %s:%s", self.entry.data[CONF_HOST], self.entry.data[CONF_PORT])
 
     async def stop(self):
         if self.unsubscribe:
@@ -90,6 +103,7 @@ class BridgePublisher:
     def _publish_all(self):
         if not self._connected:
             return
+        _LOGGER.info("MQTT bridge publishing %d selected entities", len(self.selected))
         for entity_id in self.selected:
             self._publish_entity(entity_id)
         self._remove_stale_discovery()
@@ -108,9 +122,11 @@ class BridgePublisher:
             return
         domain = entity_id.split(".", 1)[0]
         if domain not in ("sensor", "binary_sensor"):
+            _LOGGER.warning("MQTT bridge unsupported entity domain: %s", entity_id)
             return
         state = self.hass.states.get(entity_id)
         if state is None:
+            _LOGGER.warning("MQTT bridge entity not found: %s", entity_id)
             return
         key = self._topic(entity_id)
         state_topic = f"{self.prefix}/bridge/{key}/state"
@@ -132,6 +148,7 @@ class BridgePublisher:
         if key not in self._published:
             self.client.publish(self._discovery_topic(entity_id), json.dumps(payload), qos=1, retain=True)
             self._published.add(key)
+            _LOGGER.info("MQTT bridge discovery published: %s", entity_id)
         available = state.state not in ("unavailable", "unknown")
         self.client.publish(f"{self.prefix}/bridge/{key}/availability", "online" if available else "offline", qos=1, retain=True)
         if available:

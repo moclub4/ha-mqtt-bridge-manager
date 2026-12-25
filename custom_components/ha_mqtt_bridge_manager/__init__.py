@@ -29,7 +29,6 @@ async def async_unload_entry(hass, entry):
     manager = hass.data.get(DOMAIN, {}).pop(entry.entry_id, None)
     if manager:
         await manager.stop()
-    entry.async_unload_callbacks()
     return True
 
 class BridgePublisher:

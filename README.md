@@ -1,6 +1,6 @@
 # HA MQTT Bridge Manager
 
-**Development version 0.3.3 — test before production use.**
+**Development version 0.3.4 — test before production use.**
 
 A custom Home Assistant integration that publishes selected source entities to a destination MQTT broker via MQTT Discovery. The source integration runs only on the **sending Home Assistant**; the receiving Home Assistant needs its normal MQTT integration and the heartbeat monitoring configuration below.
 
@@ -13,6 +13,12 @@ A custom Home Assistant integration that publishes selected source entities to a
 5. Select source entities in **Configure**, then optionally assign each entity to a target MQTT Discovery device identifier. To join an existing MQTT device, use its exact MQTT Discovery `device.identifiers` value (for example `fendt_515_sge`).
 6. On the destination, enable the MQTT integration and MQTT Discovery.
 
+### Default MQTT device identity (v0.3.4)
+
+In the integration's **Configure** dialog, set **Standardgerätename** and **Standardgerätekennung (MQTT Discovery)**. All entities without individual device mappings use these values. The default name remains `HA MQTT Bridge` and the default identifier remains `ha_bridge_<entry_id>`, preserving existing device associations on upgrade. Each bridge entry has its own entry ID and thus its own default device identity. To attach entities to an existing MQTT Discovery device, enter its exact identifier, e.g. `fendt_515_sge`.
+
+**Caution:** Changing an identifier changes the MQTT device association; the destination may show a new device and leave the old one empty. Renaming only the device name while keeping the identifier is safer. Verify this with a test entity before migrating manual scripts.
+
 Selected entities and target device assignments are stored in the integration options. On reconnection, Discovery and current states are republished. Selected entity states are also refreshed every **5 minutes**, independently of state changes. Previously published Discovery topic paths are saved in Home Assistant storage and removed from the destination broker when entities are deselected, including across source restarts. On clean shutdown the sender attempts to publish retained offline status before disconnecting; unexpected connection loss is covered by MQTT Last Will. Source entities are represented read-only as MQTT sensors or binary sensors; non-native domains are shown as sensors with their original domain and attributes.
 
 ## Heartbeat and availability — optional monitoring on destination
@@ -23,7 +29,9 @@ The sender publishes a **non-retained** UTC timestamp every **60 seconds** to:
 - `<prefix>/bridge/status` — source connection online/offline (retained; MQTT Last Will)
 - `<prefix>/bridge/<entity>/availability` — per-entity source availability (retained)
 
-**Default (no destination automation required):** Every mirrored entity uses only the sender's MQTT connection status and its individual source availability. The integration works immediately without a destination heartbeat sensor or automation. The sender still publishes a heartbeat every 60 seconds.\n\n**Optional extended monitoring:** In the source integration's Configure dialog enable **Zielsystem-Heartbeat-Überwachung voraussetzen (optional)** only after configuring the destination heartbeat sensor and automation below. Then all mirrored entities additionally require `<prefix>/bridge/monitored_status` to be `online`. This topic is published exclusively by the destination.
+**Default (no destination automation required):** Every mirrored entity uses only the sender's MQTT connection status and its individual source availability. The integration works immediately without a destination heartbeat sensor or automation. The sender still publishes a heartbeat every 60 seconds.
+
+**Optional extended monitoring:** In the source integration's Configure dialog enable **Zielsystem-Heartbeat-Überwachung voraussetzen (optional)** only after configuring the destination heartbeat sensor and automation below. Then all mirrored entities additionally require `<prefix>/bridge/monitored_status` to be `online`. This topic is published exclusively by the destination.
 
 ### 1. Destination: MQTT heartbeat sensor
 
@@ -98,7 +106,7 @@ Version 0.3.3 makes the monitored availability condition opt-in. Versions 0.3.1�
 **Do not delete the manual scripts before verifying the new integration.** The old scripts use separate MQTT Discovery identifiers/topics; installing the bridge does not automatically remove their retained discovery configurations or Home Assistant entities.
 
 1. Optionally configure the destination heartbeat sensor and automation above. If you do, enable the destination-monitor option on the sender and confirm `<prefix>/bridge/monitored_status` becomes `online`. Otherwise leave the option off.
-2. Install v0.3.3 on the mobile/source Home Assistant and restart it. Add the integration, configure the destination broker, and select **one test entity** first. For an existing Fendt device use the existing device identifier `fendt_515_sge`.
+2. Install v0.3.4 on the mobile/source Home Assistant and restart it. Add the integration, configure the destination broker, and select **one test entity** first. For an existing Fendt device use the existing device identifier `fendt_515_sge`.
 3. Confirm on the destination that the test entity updates immediately on change, refreshes after five minutes, and becomes unavailable when its source entity is unavailable. Test router loss for at least five minutes and restoration.
 4. Add the remaining desired entities in the bridge options. Confirm their values, attributes, and target device assignments.
 5. **Only then** disable the earlier manual publishing automations/scripts on the mobile Home Assistant (including the old `script.fendt_mqtt_discovery`, state-change and periodic publishing automations). Keep a backup of `/config/fendt_sensors.yaml` and related YAML until tests pass. Remove references to these files from `configuration.yaml` only after checking no other automation uses them.

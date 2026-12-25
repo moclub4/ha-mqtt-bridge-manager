@@ -2,13 +2,10 @@ import asyncio
 import json
 import logging
 import re
-import uuid
 
 import paho.mqtt.client as mqtt
 from homeassistant.core import callback, Event
 from homeassistant.const import EVENT_STATE_CHANGED
-from homeassistant.helpers import device_registry as dr
-from homeassistant.helpers import entity_registry as er
 
 from .const import DOMAIN, CONF_HOST, CONF_PORT, CONF_USERNAME, CONF_PASSWORD, CONF_PREFIX, CONF_ENTITIES, CONF_TLS
 
@@ -42,10 +39,12 @@ class BridgePublisher:
             self.client.username_pw_set(entry.data[CONF_USERNAME], entry.data.get(CONF_PASSWORD) or None)
         if entry.data.get(CONF_TLS):
             self.client.tls_set()
+        self.client.will_set(self._availability_topic, "offline", qos=1, retain=True)
         self.client.on_connect = self._on_connect
         self.unsubscribe = None
         self._connected = False
         self._published = set()
+        self._availability_topic = f"{self.prefix}/bridge/status"
 
     def _topic(self, entity_id):
         return re.sub(r"[^a-zA-Z0-9_-]", "_", entity_id)
@@ -57,6 +56,7 @@ class BridgePublisher:
     def _on_connect(self, client, userdata, flags, reason_code, properties):
         self._connected = not reason_code.is_failure
         if self._connected:
+            self.client.publish(self._availability_topic, "online", qos=1, retain=True)
             self.hass.add_job(self._publish_all)
 
     async def start(self):
@@ -71,13 +71,14 @@ class BridgePublisher:
     async def stop(self):
         if self.unsubscribe:
             self.unsubscribe()
-        for entity_id in self.selected:
-            self.client.publish(self._discovery_topic(entity_id), "", qos=1, retain=True)
+        if self._connected:
+            self.client.publish(self._availability_topic, "offline", qos=1, retain=True)
         await self.hass.async_add_executor_job(self._disconnect)
 
     def _disconnect(self):
         self.client.disconnect()
         self.client.loop_stop()
+        self._connected = False
 
     @callback
     def _state_changed(self, event: Event):
@@ -91,6 +92,16 @@ class BridgePublisher:
             return
         for entity_id in self.selected:
             self._publish_entity(entity_id)
+        self._remove_stale_discovery()
+
+    def _remove_stale_discovery(self):
+        if not self._connected:
+            return
+        # Retained discovery configs from an earlier run must be removed.
+        previous = set(self.hass.data.get(DOMAIN + "_previous", {}).get(self.entry.entry_id, []))
+        for entity_id in previous - self.selected:
+            self.client.publish(self._discovery_topic(entity_id), "", qos=1, retain=True)
+        self.hass.data.setdefault(DOMAIN + "_previous", {})[self.entry.entry_id] = list(self.selected)
 
     def _publish_entity(self, entity_id):
         if not self._connected:
@@ -107,7 +118,8 @@ class BridgePublisher:
             "name": state.attributes.get("friendly_name", entity_id),
             "unique_id": f"ha_bridge_{self.entry.entry_id}_{key}",
             "state_topic": state_topic,
-            "availability_topic": f"{self.prefix}/bridge/{key}/availability",
+            "availability": [{"topic": self._availability_topic, "payload_available": "online", "payload_not_available": "offline"}, {"topic": f"{self.prefix}/bridge/{key}/availability", "payload_available": "online", "payload_not_available": "offline"}],
+            "availability_mode": "all",
             "payload_available": "online",
             "payload_not_available": "offline",
             "device": {"identifiers": [f"ha_bridge_{self.entry.entry_id}"], "name": "HA MQTT Bridge"},

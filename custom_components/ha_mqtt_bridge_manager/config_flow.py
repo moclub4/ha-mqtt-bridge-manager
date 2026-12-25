@@ -58,15 +58,15 @@ class BridgeOptionsFlow(config_entries.OptionsFlow):
         if user_input is not None:
             mappings = {}
             for index, entity_id in enumerate(entities):
-                identifier = user_input.get(f"device_id_{index}", "").strip()
-                name = user_input.get(f"device_name_{index}", "").strip()
+                identifier = user_input.get(f"device_id__{entity_id}", "").strip()
+                name = user_input.get(f"device_name__{entity_id}", "").strip()
                 if identifier:
                     mappings[entity_id] = {"identifier": identifier, "name": name or identifier}
             return self.async_create_entry(title="", data={**self._settings, "device_mappings": mappings})
         fields = {}
         for index, entity_id in enumerate(entities):
             previous = current.get(entity_id, {})
-            fields[vol.Optional(f"device_id_{index}", description={"suggested_value": previous.get("identifier", "")})] = str
-            fields[vol.Optional(f"device_name_{index}", description={"suggested_value": previous.get("name", "")})] = str
+            fields[vol.Optional(f"device_id__{entity_id}", description={"suggested_value": previous.get("identifier", "")})] = str
+            fields[vol.Optional(f"device_name__{entity_id}", description={"suggested_value": previous.get("name", "")})] = str
         return self.async_show_form(step_id="devices", data_schema=vol.Schema(fields),
                                     description_placeholders={"entities": ", ".join(entities)})

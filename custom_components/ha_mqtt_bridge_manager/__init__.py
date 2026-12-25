@@ -1,0 +1,126 @@
+import asyncio
+import json
+import logging
+import re
+import uuid
+
+import paho.mqtt.client as mqtt
+from homeassistant.core import callback, Event
+from homeassistant.const import EVENT_STATE_CHANGED
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
+
+from .const import DOMAIN, CONF_HOST, CONF_PORT, CONF_USERNAME, CONF_PASSWORD, CONF_PREFIX, CONF_ENTITIES, CONF_TLS
+
+_LOGGER = logging.getLogger(__name__)
+
+async def async_setup_entry(hass, entry):
+    manager = BridgePublisher(hass, entry)
+    await manager.start()
+    entry.async_on_unload(entry.add_update_listener(_async_update_listener))
+    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = manager
+    return True
+
+async def _async_update_listener(hass, entry):
+    await hass.config_entries.async_reload(entry.entry_id)
+
+async def async_unload_entry(hass, entry):
+    manager = hass.data.get(DOMAIN, {}).pop(entry.entry_id, None)
+    if manager:
+        await manager.stop()
+    return True
+
+class BridgePublisher:
+    def __init__(self, hass, entry):
+        self.hass = hass
+        self.entry = entry
+        self.prefix = entry.data[CONF_PREFIX].strip("/")
+        self.selected = set(entry.options.get(CONF_ENTITIES, []))
+        self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"ha_bridge_{entry.entry_id[:16]}")
+        self.client.reconnect_delay_set(min_delay=1, max_delay=60)
+        if entry.data.get(CONF_USERNAME):
+            self.client.username_pw_set(entry.data[CONF_USERNAME], entry.data.get(CONF_PASSWORD) or None)
+        if entry.data.get(CONF_TLS):
+            self.client.tls_set()
+        self.client.on_connect = self._on_connect
+        self.unsubscribe = None
+        self._connected = False
+        self._published = set()
+
+    def _topic(self, entity_id):
+        return re.sub(r"[^a-zA-Z0-9_-]", "_", entity_id)
+
+    def _discovery_topic(self, entity_id):
+        domain = entity_id.split(".", 1)[0]
+        return f"homeassistant/{domain}/ha_bridge_{self.entry.entry_id[:8]}/{self._topic(entity_id)}/config"
+
+    def _on_connect(self, client, userdata, flags, reason_code, properties):
+        self._connected = not reason_code.is_failure
+        if self._connected:
+            self.hass.add_job(self._publish_all)
+
+    async def start(self):
+        await self.hass.async_add_executor_job(self._connect)
+        self.unsubscribe = self.hass.bus.async_listen(EVENT_STATE_CHANGED, self._state_changed)
+        self._publish_all()
+
+    def _connect(self):
+        self.client.connect_async(self.entry.data[CONF_HOST], self.entry.data[CONF_PORT], keepalive=60)
+        self.client.loop_start()
+
+    async def stop(self):
+        if self.unsubscribe:
+            self.unsubscribe()
+        for entity_id in self.selected:
+            self.client.publish(self._discovery_topic(entity_id), "", qos=1, retain=True)
+        await self.hass.async_add_executor_job(self._disconnect)
+
+    def _disconnect(self):
+        self.client.disconnect()
+        self.client.loop_stop()
+
+    @callback
+    def _state_changed(self, event: Event):
+        entity_id = event.data.get("entity_id")
+        if entity_id in self.selected:
+            self._publish_entity(entity_id)
+
+    @callback
+    def _publish_all(self):
+        if not self._connected:
+            return
+        for entity_id in self.selected:
+            self._publish_entity(entity_id)
+
+    def _publish_entity(self, entity_id):
+        if not self._connected:
+            return
+        domain = entity_id.split(".", 1)[0]
+        if domain not in ("sensor", "binary_sensor"):
+            return
+        state = self.hass.states.get(entity_id)
+        if state is None:
+            return
+        key = self._topic(entity_id)
+        state_topic = f"{self.prefix}/bridge/{key}/state"
+        payload = {
+            "name": state.attributes.get("friendly_name", entity_id),
+            "unique_id": f"ha_bridge_{self.entry.entry_id}_{key}",
+            "state_topic": state_topic,
+            "availability_topic": f"{self.prefix}/bridge/{key}/availability",
+            "payload_available": "online",
+            "payload_not_available": "offline",
+            "device": {"identifiers": [f"ha_bridge_{self.entry.entry_id}"], "name": "HA MQTT Bridge"},
+        }
+        if domain == "binary_sensor":
+            payload.update({"payload_on": "on", "payload_off": "off"})
+        for attr in ("device_class", "state_class", "unit_of_measurement", "icon"):
+            if attr in state.attributes:
+                payload[attr] = state.attributes[attr]
+        if key not in self._published:
+            self.client.publish(self._discovery_topic(entity_id), json.dumps(payload), qos=1, retain=True)
+            self._published.add(key)
+        available = state.state not in ("unavailable", "unknown")
+        self.client.publish(f"{self.prefix}/bridge/{key}/availability", "online" if available else "offline", qos=1, retain=True)
+        if available:
+            self.client.publish(state_topic, state.state, qos=1, retain=True)

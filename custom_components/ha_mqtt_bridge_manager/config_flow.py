@@ -28,9 +28,13 @@ class BridgeConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return BridgeOptionsFlow()
 
 class BridgeOptionsFlow(config_entries.OptionsFlow):
+    def __init__(self):
+        self._settings = {}
+
     async def async_step_init(self, user_input=None):
         if user_input is not None:
-            return self.async_create_entry(title="", data=user_input)
+            self._settings = user_input
+            return await self.async_step_devices()
         current = {**self.config_entry.data, **self.config_entry.options}
         schema = vol.Schema({
             vol.Required(CONF_HOST, default=current[CONF_HOST]): str,
@@ -42,3 +46,27 @@ class BridgeOptionsFlow(config_entries.OptionsFlow):
             vol.Optional(CONF_ENTITIES, default=current.get(CONF_ENTITIES, [])): selector.EntitySelector(selector.EntitySelectorConfig(multiple=True)),
         })
         return self.async_show_form(step_id="init", data_schema=schema)
+
+    async def async_step_devices(self, user_input=None):
+        """Assign each selected entity to a target MQTT device.
+
+        Use an existing MQTT Discovery identifier (e.g. fendt_515_sge)
+        to join an existing MQTT device, or choose a new identifier.
+        """
+        entities = self._settings.get(CONF_ENTITIES, [])
+        current = self.config_entry.options.get("device_mappings", {})
+        if user_input is not None:
+            mappings = {}
+            for index, entity_id in enumerate(entities):
+                identifier = user_input.get(f"device_id_{index}", "").strip()
+                name = user_input.get(f"device_name_{index}", "").strip()
+                if identifier:
+                    mappings[entity_id] = {"identifier": identifier, "name": name or identifier}
+            return self.async_create_entry(title="", data={**self._settings, "device_mappings": mappings})
+        fields = {}
+        for index, entity_id in enumerate(entities):
+            previous = current.get(entity_id, {})
+            fields[vol.Optional(f"device_id_{index}", description={"suggested_value": previous.get("identifier", "")})] = str
+            fields[vol.Optional(f"device_name_{index}", description={"suggested_value": previous.get("name", "")})] = str
+        return self.async_show_form(step_id="devices", data_schema=vol.Schema(fields),
+                                    description_placeholders={"entities": ", ".join(entities)})

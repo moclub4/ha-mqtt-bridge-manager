@@ -31,7 +31,14 @@ class BridgeOptionsFlow(config_entries.OptionsFlow):
     async def async_step_init(self, user_input=None):
         if user_input is not None:
             return self.async_create_entry(title="", data=user_input)
+        current = {**self.config_entry.data, **self.config_entry.options}
         schema = vol.Schema({
-            vol.Optional(CONF_ENTITIES, default=self.config_entry.options.get(CONF_ENTITIES, [])): selector.EntitySelector(selector.EntitySelectorConfig(multiple=True)),
+            vol.Required(CONF_HOST, default=current[CONF_HOST]): str,
+            vol.Required(CONF_PORT, default=current[CONF_PORT]): vol.All(vol.Coerce(int), vol.Range(min=1, max=65535)),
+            vol.Optional(CONF_USERNAME, default=current.get(CONF_USERNAME, "")): str,
+            vol.Optional(CONF_PASSWORD, default=current.get(CONF_PASSWORD, "")): str,
+            vol.Required(CONF_PREFIX, default=current[CONF_PREFIX]): str,
+            vol.Required(CONF_TLS, default=current.get(CONF_TLS, False)): bool,
+            vol.Optional(CONF_ENTITIES, default=current.get(CONF_ENTITIES, [])): selector.EntitySelector(selector.EntitySelectorConfig(multiple=True)),
         })
         return self.async_show_form(step_id="init", data_schema=schema)

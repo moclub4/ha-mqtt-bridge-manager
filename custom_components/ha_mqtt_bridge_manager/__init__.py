@@ -23,6 +23,11 @@ async def async_setup_entry(hass, entry):
     return True
 
 async def _async_update_listener(hass, entry):
+    settings = {**entry.data, **entry.options}
+    label = (settings.get("connection_name") or "").strip() or settings[CONF_PREFIX]
+    title = f"{label} → {settings[CONF_HOST]}"
+    if entry.title != title:
+        hass.config_entries.async_update_entry(entry, title=title)
     await hass.config_entries.async_reload(entry.entry_id)
 
 async def async_unload_entry(hass, entry):

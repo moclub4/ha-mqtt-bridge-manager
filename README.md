@@ -1,6 +1,6 @@
 # HA MQTT Bridge Manager
 
-**Development version 0.3.6 — test before production use.**
+**Development version 0.3.6 — provisional test version; not yet validated for production use.**
 
 A custom Home Assistant integration that publishes selected source entities to a destination MQTT broker via MQTT Discovery. The source integration runs only on the **sending Home Assistant**; the receiving Home Assistant needs its normal MQTT integration and the heartbeat monitoring configuration below.
 
@@ -47,7 +47,7 @@ mqtt:
       icon: mdi:heart-pulse
 ```
 
-**Important:** If `mqtt:` already exists, merge the `sensor:` section into it; do not create a second top-level `mqtt:`. Replace `fendt-test` in every example with the actual sender prefix. Restart the destination Home Assistant after changing YAML. Because the heartbeat is not retained, an old heartbeat is not replayed after a broker or Home Assistant restart.
+**Important:** The example uses the Fendt test prefix `fendt-test` and the entity ID `sensor.fendt_bridge_heartbeat`. Both the MQTT sensor and the automation below must use matching names/topics. If `mqtt:` already exists, merge the `sensor:` section into it; do not create a second top-level `mqtt:`. Replace `fendt-test` in every example with the actual sender prefix. Restart the destination Home Assistant after changing YAML. Because the heartbeat is not retained, an old heartbeat is not replayed after a broker or Home Assistant restart.
 
 ### 2. Destination: automation for monitored availability
 
@@ -73,7 +73,7 @@ actions:
 mode: restart
 ```
 
-The MQTT sensor becomes unavailable **300 seconds after the last received heartbeat**. Its state change triggers the automation, which publishes retained `offline`. When fresh heartbeats resume, the sensor updates and the automation publishes `online`. The Home Assistant start trigger re-evaluates the status after a destination restart.
+The MQTT sensor becomes unavailable **300 seconds after the last received heartbeat** (not 300 seconds after the sender disconnects, so the remaining time depends on the last heartbeat). Its state change triggers the automation, which publishes retained `offline`. When fresh heartbeats resume, the sensor updates and the automation publishes `online`. The Home Assistant start trigger re-evaluates the status after a destination restart.
 
 **Fail-safe note:** If the destination Home Assistant itself is down, it cannot evaluate a timeout. On restart, the automation updates the retained monitored status. An old retained `online` value may persist while the destination is offline; this is a limitation of a monitor implemented in Home Assistant rather than in the MQTT broker.
 
@@ -85,7 +85,29 @@ Before relying on the monitored status, ensure the destination automation has ru
 - `monitored_status`: `online` while heartbeats arrive, `offline` after 5 minutes without them
 - `status`: `offline` if the MQTT Last Will is triggered or the sender shuts down cleanly
 
-All mirrored entities should become **Unavailable** when `monitored_status` is `offline`. The source entity's own availability remains independent.
+All mirrored entities should become **Unavailable** when `monitored_status` is `offline` **and the sender's optional monitoring setting is enabled**. Without that setting, this topic does not affect mirrored entities. The source entity's own availability remains independent.
+
+### Troubleshooting: mirrored entities suddenly become unavailable
+
+If an entity displays **Unavailable** immediately after enabling **Zielsystem-Heartbeat-Überwachung voraussetzen (optional)**, inspect the destination's MQTT Discovery configuration. The sender sets `availability_mode: all`; therefore all three availability conditions must be `online`:
+
+| MQTT topic | Publisher | Meaning |
+| --- | --- | --- |
+| `<prefix>/bridge/status` | Sender | Bridge connection is online |
+| `<prefix>/bridge/monitored_status` | Destination automation | Heartbeat is fresh |
+| `<prefix>/bridge/<entity>/availability` | Sender | Original entity is available |
+
+A missing `monitored_status` topic is **not** equivalent to `online`. Do **not** permanently set this topic to `online` by hand: that bypasses the timeout protection. First confirm that the destination heartbeat sensor is receiving timestamps, then save/enable the automation and verify it publishes a retained `online` or `offline` payload. Only then enable the optional sender setting. To recover quickly while configuring the destination, temporarily disable the sender setting.
+
+For a safe functional test, observe a heartbeat timestamp changing roughly once a minute and check `monitored_status`. To test the timeout, interrupt **only the sender's heartbeat publishing** in a controlled environment and allow at least 300 seconds after the last received heartbeat. A full sender disconnection can make entities unavailable earlier through `bridge/status` and therefore does not, by itself, prove the heartbeat timeout works. Check that normal availability returns after heartbeats resume.
+
+### Verified development setup and test scope
+
+The initial Fendt test uses a **mobile/source Home Assistant OS** instance and a separate **home/destination Home Assistant** with its MQTT broker. The integration runs on the mobile instance and connects directly to the destination broker. Test configuration: topic prefix `fendt-test`, destination heartbeat entity `sensor.fendt_bridge_heartbeat`, and destination MQTT Discovery device **Fendt-Test**. The source entity `sensor.dienste_rutx50_internal_modem_netzanbieter` was observed on the destination with state `Telekom.de`; `sensor.backup_backup_manager_state` was observed with state `idle`. Consecutive heartbeat timestamps at 60-second intervals were also observed.
+
+During setup, enabling optional destination monitoring before the destination automation published `monitored_status` made the mirrored sensor unavailable; publishing `online` to that topic restored availability. This confirms the availability dependency, **not** yet a complete end-to-end five-minute outage/recovery test. The temporary manually retained test value was subsequently removed; the correct long-term source for `monitored_status` is the destination automation.
+
+**Outstanding verification:** an actual heartbeat timeout and recovery, a destination restart, a sender/router outage, MQTT retained-message cleanup in varied configurations, and behaviour across prolonged connection loss. Do not treat these as completed automated tests.
 
 ### Migration from earlier versions
 
@@ -102,7 +124,7 @@ Deleting the entire integration entry now connects to the configured MQTT broker
 - Discovery cleanup persists across restarts for entries first published by this version; retained entries from older versions that were already forgotten cannot be identified automatically.
 - The 5-minute refresh interval is currently fixed, not yet configurable.
 - If you change the topic prefix, old retained state topics under the previous prefix may need manual cleanup.
-- No comprehensive automated test suite or HACS validation yet.
+- No comprehensive automated test suite or HACS validation yet. The initial Fendt integration checks are manual and do not establish production readiness.
 - Do not expose unencrypted MQTT to the public internet.
 
 ## Migration from the earlier manual Fendt MQTT scripts
@@ -110,7 +132,7 @@ Deleting the entire integration entry now connects to the configured MQTT broker
 **Do not delete the manual scripts before verifying the new integration.** The old scripts use separate MQTT Discovery identifiers/topics; installing the bridge does not automatically remove their retained discovery configurations or Home Assistant entities.
 
 1. Optionally configure the destination heartbeat sensor and automation above. If you do, enable the destination-monitor option on the sender and confirm `<prefix>/bridge/monitored_status` becomes `online`. Otherwise leave the option off.
-2. Install v0.3.4 on the mobile/source Home Assistant and restart it. Add the integration, configure the destination broker, and select **one test entity** first. For an existing Fendt device use the existing device identifier `fendt_515_sge`.
+2. Install the current development version (v0.3.6) on the mobile/source Home Assistant and restart it. Add the integration, configure the destination broker, and select **one test entity** first. For an existing Fendt device use the existing device identifier `fendt_515_sge`.
 3. Confirm on the destination that the test entity updates immediately on change, refreshes after five minutes, and becomes unavailable when its source entity is unavailable. Test router loss for at least five minutes and restoration.
 4. Add the remaining desired entities in the bridge options. Confirm their values, attributes, and target device assignments.
 5. **Only then** disable the earlier manual publishing automations/scripts on the mobile Home Assistant (including the old `script.fendt_mqtt_discovery`, state-change and periodic publishing automations). Keep a backup of `/config/fendt_sensors.yaml` and related YAML until tests pass. Remove references to these files from `configuration.yaml` only after checking no other automation uses them.

@@ -39,12 +39,12 @@ class BridgePublisher:
             self.client.username_pw_set(entry.data[CONF_USERNAME], entry.data.get(CONF_PASSWORD) or None)
         if entry.data.get(CONF_TLS):
             self.client.tls_set()
-        self.client.will_set(self._availability_topic, "offline", qos=1, retain=True)
         self.client.on_connect = self._on_connect
         self.unsubscribe = None
         self._connected = False
         self._published = set()
         self._availability_topic = f"{self.prefix}/bridge/status"
+        self.client.will_set(self._availability_topic, "offline", qos=1, retain=True)
 
     def _topic(self, entity_id):
         return re.sub(r"[^a-zA-Z0-9_-]", "_", entity_id)

@@ -25,7 +25,8 @@
           "password": "Passwort",
           "prefix": "Topic-Präfix",
           "tls": "TLS",
-          "entities": "Zu übertragende Entitäten"
+          "entities": "Zu übertragende Entitäten",
+          "require_destination_monitor": "Zielsystem-Heartbeat-Überwachung voraussetzen (optional)"
         }
       },
       "device": {

@@ -54,8 +54,15 @@ class BridgePublisher:
         return re.sub(r"[^a-zA-Z0-9_-]", "_", entity_id)
 
     def _discovery_topic(self, entity_id):
-        domain = "binary_sensor" if entity_id.startswith("input_boolean.") else entity_id.split(".", 1)[0]
+        domain = self._mqtt_domain(entity_id)
         return f"homeassistant/{domain}/ha_bridge_{self.entry.entry_id[:8]}/{self._topic(entity_id)}/config"
+
+    def _mqtt_domain(self, entity_id):
+        """Represent all HA domains as read-only MQTT sensors when needed."""
+        source_domain = entity_id.split(".", 1)[0]
+        if source_domain in ("binary_sensor", "input_boolean"):
+            return "binary_sensor"
+        return "sensor"
 
     def _on_connect(self, client, userdata, flags, reason_code, properties):
         self._connected = not reason_code.is_failure
@@ -130,30 +137,36 @@ class BridgePublisher:
         if not self._connected:
             return
         domain = entity_id.split(".", 1)[0]
-        if domain not in ("sensor", "binary_sensor", "input_boolean"):
-            _LOGGER.warning("MQTT bridge unsupported entity domain: %s", entity_id)
-            return
         state = self.hass.states.get(entity_id)
         if state is None:
             _LOGGER.warning("MQTT bridge entity not found: %s", entity_id)
             return
         key = self._topic(entity_id)
         state_topic = f"{self.prefix}/bridge/{key}/state"
+        attributes_topic = f"{self.prefix}/bridge/{key}/attributes"
+        mqtt_domain = self._mqtt_domain(entity_id)
         payload = {
             "name": state.attributes.get("friendly_name", entity_id),
             "unique_id": f"ha_bridge_{self.entry.entry_id}_{key}",
             "state_topic": state_topic,
+            "json_attributes_topic": attributes_topic,
             "availability": [{"topic": self._availability_topic, "payload_available": "online", "payload_not_available": "offline"}, {"topic": f"{self.prefix}/bridge/{key}/availability", "payload_available": "online", "payload_not_available": "offline"}],
             "availability_mode": "all",
             "payload_available": "online",
             "payload_not_available": "offline",
             "device": self._device_info(entity_id),
         }
-        if domain in ("binary_sensor", "input_boolean"):
+        if mqtt_domain == "binary_sensor":
             payload.update({"payload_on": "on", "payload_off": "off"})
-        for attr in ("device_class", "state_class", "unit_of_measurement", "icon"):
+        for attr in ("icon",):
             if attr in state.attributes:
                 payload[attr] = state.attributes[attr]
+        if domain == "sensor":
+            for attr in ("device_class", "state_class", "unit_of_measurement"):
+                if attr in state.attributes:
+                    payload[attr] = state.attributes[attr]
+        elif domain == "binary_sensor" and "device_class" in state.attributes:
+            payload["device_class"] = state.attributes["device_class"]
         discovery_payload = json.dumps(payload, sort_keys=True)
         if self._published_payloads.get(key) != discovery_payload:
             self.client.publish(self._discovery_topic(entity_id), discovery_payload, qos=1, retain=True)
@@ -163,3 +176,9 @@ class BridgePublisher:
         self.client.publish(f"{self.prefix}/bridge/{key}/availability", "online" if available else "offline", qos=1, retain=True)
         if available:
             self.client.publish(state_topic, state.state, qos=1, retain=True)
+            try:
+                attributes = {"source_entity_id": entity_id, "source_domain": domain}
+                attributes.update(state.attributes)
+                self.client.publish(attributes_topic, json.dumps(attributes, default=str), qos=1, retain=True)
+            except (TypeError, ValueError) as err:
+                _LOGGER.warning("MQTT bridge attributes could not be encoded for %s: %s", entity_id, err)

@@ -1,0 +1,10 @@
+DOMAIN = "ha_mqtt_bridge_manager"
+CONF_HOST = "host"
+CONF_PORT = "port"
+CONF_USERNAME = "username"
+CONF_PASSWORD = "password"
+CONF_PREFIX = "prefix"
+CONF_ENTITIES = "entities"
+CONF_TLS = "tls"
+DEFAULT_PORT = 1883
+DEFAULT_PREFIX = "fendt"

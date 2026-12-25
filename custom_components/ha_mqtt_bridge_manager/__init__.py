@@ -36,6 +36,52 @@ async def async_unload_entry(hass, entry):
         await manager.stop()
     return True
 
+
+async def async_remove_entry(hass, entry):
+    """Remove retained MQTT Discovery messages when an entire bridge is deleted."""
+    store = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.discovery")
+    stored = await store.async_load()
+    topics = dict((stored or {}).get("topics", {}))
+    if not topics:
+        _LOGGER.info("No stored MQTT Discovery topics for removed bridge %s", entry.entry_id)
+        return
+    settings = {**entry.data, **entry.options}
+    prefix = settings[CONF_PREFIX].strip("/")
+    await hass.async_add_executor_job(_remove_bridge_discovery, settings, prefix, topics)
+    await store.async_remove()
+    _LOGGER.info("Removed %d MQTT Discovery entities for bridge %s", len(topics), entry.entry_id)
+
+
+def _remove_bridge_discovery(settings, prefix, topics):
+    """Perform broker cleanup in a worker; never block Home Assistant's event loop."""
+    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
+    if settings.get(CONF_USERNAME):
+        client.username_pw_set(settings[CONF_USERNAME], settings.get(CONF_PASSWORD) or None)
+    if settings.get(CONF_TLS):
+        client.tls_set()
+    connected = False
+    try:
+        client.connect(settings[CONF_HOST], settings[CONF_PORT], keepalive=30)
+        client.loop_start()
+        connected = True
+        for entity_id, discovery_topic in topics.items():
+            key = re.sub(r"[^a-zA-Z0-9_-]", "_", entity_id)
+            topic_names = [discovery_topic] + [
+                f"{prefix}/bridge/{key}/{suffix}"
+                for suffix in ("state", "attributes", "availability")
+            ]
+            for topic in topic_names:
+                info = client.publish(topic, payload="", qos=1, retain=True)
+                if info.rc != mqtt.MQTT_ERR_SUCCESS:
+                    raise RuntimeError(f"MQTT cleanup publish failed for {topic}: {info.rc}")
+                info.wait_for_publish(timeout=5)
+                if not info.is_published():
+                    raise RuntimeError(f"MQTT cleanup timed out for {topic}")
+    finally:
+        if connected:
+            client.disconnect()
+            client.loop_stop()
+
 class BridgePublisher:
     def __init__(self, hass, entry):
         self.hass = hass

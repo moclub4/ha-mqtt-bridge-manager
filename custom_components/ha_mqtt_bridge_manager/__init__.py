@@ -187,7 +187,9 @@ class BridgePublisher:
         identifier = mapping.get("identifier", "").strip()
         if identifier:
             return {"identifiers": [identifier], "name": mapping.get("name") or identifier}
-        return {"identifiers": [f"ha_bridge_{self.entry.entry_id}"], "name": "HA MQTT Bridge"}
+        identifier = (self.settings.get("default_device_identifier") or "").strip() or f"ha_bridge_{self.entry.entry_id}"
+        name = (self.settings.get("default_device_name") or "").strip() or "HA MQTT Bridge"
+        return {"identifiers": [identifier], "name": name}
 
     def _publish_entity(self, entity_id):
         if not self._connected or self._stopping:

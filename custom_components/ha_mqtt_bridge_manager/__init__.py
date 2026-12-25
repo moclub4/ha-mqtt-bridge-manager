@@ -201,12 +201,16 @@ class BridgePublisher:
         state_topic = f"{self.prefix}/bridge/{key}/state"
         attributes_topic = f"{self.prefix}/bridge/{key}/attributes"
         mqtt_domain = self._mqtt_domain(entity_id)
+        availability = [{"topic": self._availability_topic, "payload_available": "online", "payload_not_available": "offline"}]
+        if self.settings.get("require_destination_monitor", False):
+            availability.append({"topic": f"{self.prefix}/bridge/monitored_status", "payload_available": "online", "payload_not_available": "offline"})
+        availability.append({"topic": f"{self.prefix}/bridge/{key}/availability", "payload_available": "online", "payload_not_available": "offline"})
         payload = {
             "name": state.attributes.get("friendly_name", entity_id),
             "unique_id": f"ha_bridge_{self.entry.entry_id}_{key}",
             "state_topic": state_topic,
             "json_attributes_topic": attributes_topic,
-            "availability": [{"topic": self._availability_topic, "payload_available": "online", "payload_not_available": "offline"}, {"topic": f"{self.prefix}/bridge/monitored_status", "payload_available": "online", "payload_not_available": "offline"}, {"topic": f"{self.prefix}/bridge/{key}/availability", "payload_available": "online", "payload_not_available": "offline"}],
+            "availability": availability,
             "availability_mode": "all",
             "payload_available": "online",
             "payload_not_available": "offline",

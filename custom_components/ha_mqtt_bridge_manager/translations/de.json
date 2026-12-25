@@ -26,12 +26,14 @@
           "prefix": "Topic-Präfix",
           "tls": "TLS",
           "entities": "Zu übertragende Entitäten",
-          "require_destination_monitor": "Zielsystem-Heartbeat-Überwachung voraussetzen (optional)"
+          "require_destination_monitor": "Zielsystem-Heartbeat-Überwachung voraussetzen (optional)",
+          "default_device_name": "Standardgerätename",
+          "default_device_identifier": "Standardgerätekennung (MQTT Discovery)"
         }
       },
       "device": {
         "title": "Zielgerät {position}/{total}",
-        "description": "Quell-Entität: {entity}. Leer lassen für das Standardgerät HA MQTT Bridge.",
+        "description": "Quell-Entität: {entity}. Leer lassen, um das konfigurierte Standardgerät zu verwenden.",
         "data": {
           "device_identifier": "MQTT-Gerätekennung",
           "device_name": "Zielgerätename"

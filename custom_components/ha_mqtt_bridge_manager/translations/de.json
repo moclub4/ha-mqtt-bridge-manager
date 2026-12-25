@@ -9,7 +9,8 @@
           "username": "Benutzername",
           "password": "Passwort",
           "prefix": "Topic-Präfix",
-          "tls": "TLS"
+          "tls": "TLS",
+          "connection_name": "Verbindungsname (optional)"
         }
       }
     }
@@ -28,7 +29,8 @@
           "entities": "Zu übertragende Entitäten",
           "require_destination_monitor": "Zielsystem-Heartbeat-Überwachung voraussetzen (optional)",
           "default_device_name": "Standardgerätename",
-          "default_device_identifier": "Standardgerätekennung (MQTT Discovery)"
+          "default_device_identifier": "Standardgerätekennung (MQTT Discovery)",
+          "connection_name": "Verbindungsname (optional)"
         }
       },
       "device": {

@@ -1,6 +1,6 @@
 # HA MQTT Bridge Manager
 
-**Development version 0.3.4 — test before production use.**
+**Development version 0.3.6 — test before production use.**
 
 A custom Home Assistant integration that publishes selected source entities to a destination MQTT broker via MQTT Discovery. The source integration runs only on the **sending Home Assistant**; the receiving Home Assistant needs its normal MQTT integration and the heartbeat monitoring configuration below.
 
@@ -90,6 +90,10 @@ All mirrored entities should become **Unavailable** when `monitored_status` is `
 ### Migration from earlier versions
 
 Version 0.3.3 makes the monitored availability condition opt-in. Versions 0.3.1–0.3.2 required it unconditionally. **Only if enabling optional destination monitoring**, install the destination heartbeat sensor and automation first, otherwise mirrored entities will become unavailable until the destination publishes `online`. With the option disabled, no destination automation is necessary. The sender republishes Discovery when connected. Test restart, router disconnect and recovery before production use.
+
+### Full bridge removal (v0.3.6)
+
+Deleting the entire integration entry now connects to the configured MQTT broker and clears the retained Discovery configuration and per-entity state, attributes and availability topics tracked in the bridge's persistent discovery store. This is different from disabling the entry, which intentionally leaves Discovery records intact. Cleanup requires broker connectivity and valid credentials; if it fails, check the source Home Assistant logs and manually clear the exact retained topics if necessary. Entries deleted before v0.3.6 cannot be cleaned retroactively because their configuration and stored topic index may already be gone.
 
 ## Current limitations
 

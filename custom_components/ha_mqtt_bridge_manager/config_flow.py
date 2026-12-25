@@ -51,6 +51,8 @@ class BridgeOptionsFlow(config_entries.OptionsFlow):
             vol.Required(CONF_PREFIX, default=current[CONF_PREFIX]): str,
             vol.Required(CONF_TLS, default=current.get(CONF_TLS, False)): bool,
             vol.Required("require_destination_monitor", default=current.get("require_destination_monitor", False)): bool,
+            vol.Optional("default_device_name", default=current.get("default_device_name", "HA MQTT Bridge")): str,
+            vol.Optional("default_device_identifier", default=current.get("default_device_identifier", f"ha_bridge_{self.config_entry.entry_id}")): str,
             vol.Optional(CONF_ENTITIES, default=current.get(CONF_ENTITIES, [])):
                 selector.EntitySelector(selector.EntitySelectorConfig(multiple=True)),
         })

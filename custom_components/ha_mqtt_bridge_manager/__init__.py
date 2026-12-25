@@ -31,13 +31,14 @@ class BridgePublisher:
     def __init__(self, hass, entry):
         self.hass = hass
         self.entry = entry
-        self.prefix = entry.data[CONF_PREFIX].strip("/")
+        self.settings = {**entry.data, **entry.options}
+        self.prefix = self.settings[CONF_PREFIX].strip("/")
         self.selected = set(entry.options.get(CONF_ENTITIES, []))
         self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"ha_bridge_{entry.entry_id[:16]}")
         self.client.reconnect_delay_set(min_delay=1, max_delay=60)
-        if entry.data.get(CONF_USERNAME):
-            self.client.username_pw_set(entry.data[CONF_USERNAME], entry.data.get(CONF_PASSWORD) or None)
-        if entry.data.get(CONF_TLS):
+        if self.settings.get(CONF_USERNAME):
+            self.client.username_pw_set(self.settings[CONF_USERNAME], self.settings.get(CONF_PASSWORD) or None)
+        if self.settings.get(CONF_TLS):
             self.client.tls_set()
         self.client.on_connect = self._on_connect
         self.client.on_connect_fail = self._on_connect_fail
@@ -58,14 +59,14 @@ class BridgePublisher:
     def _on_connect(self, client, userdata, flags, reason_code, properties):
         self._connected = not reason_code.is_failure
         if self._connected:
-            _LOGGER.info("MQTT bridge connected to %s:%s, prefix=%s, selected=%s", self.entry.data[CONF_HOST], self.entry.data[CONF_PORT], self.prefix, len(self.selected))
+            _LOGGER.info("MQTT bridge connected to %s:%s, prefix=%s, selected=%s", self.settings[CONF_HOST], self.settings[CONF_PORT], self.prefix, len(self.selected))
             self.client.publish(self._availability_topic, "online", qos=1, retain=True)
             self.hass.loop.call_soon_threadsafe(self._publish_all)
         else:
             _LOGGER.error("MQTT bridge connection rejected: %s", reason_code)
 
     def _on_connect_fail(self, client, userdata):
-        _LOGGER.error("MQTT bridge cannot reach broker %s:%s; retrying", self.entry.data[CONF_HOST], self.entry.data[CONF_PORT])
+        _LOGGER.error("MQTT bridge cannot reach broker %s:%s; retrying", self.settings[CONF_HOST], self.settings[CONF_PORT])
 
     def _on_disconnect(self, client, userdata, disconnect_flags, reason_code, properties):
         self._connected = False
@@ -77,9 +78,9 @@ class BridgePublisher:
         self._publish_all()
 
     def _connect(self):
-        self.client.connect_async(self.entry.data[CONF_HOST], self.entry.data[CONF_PORT], keepalive=60)
+        self.client.connect_async(self.settings[CONF_HOST], self.settings[CONF_PORT], keepalive=60)
         self.client.loop_start()
-        _LOGGER.info("MQTT bridge connection started for %s:%s", self.entry.data[CONF_HOST], self.entry.data[CONF_PORT])
+        _LOGGER.info("MQTT bridge connection started for %s:%s", self.settings[CONF_HOST], self.settings[CONF_PORT])
 
     async def stop(self):
         if self.unsubscribe:

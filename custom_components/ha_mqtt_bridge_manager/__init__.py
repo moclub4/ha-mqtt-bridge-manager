@@ -34,6 +34,7 @@ class BridgePublisher:
         self.settings = {**entry.data, **entry.options}
         self.prefix = self.settings[CONF_PREFIX].strip("/")
         self.selected = set(entry.options.get(CONF_ENTITIES, []))
+        self.device_mappings = entry.options.get('device_mappings', {})
         self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"ha_bridge_{entry.entry_id[:16]}")
         self.client.reconnect_delay_set(min_delay=1, max_delay=60)
         if self.settings.get(CONF_USERNAME):
@@ -118,6 +119,13 @@ class BridgePublisher:
             self.client.publish(self._discovery_topic(entity_id), "", qos=1, retain=True)
         self.hass.data.setdefault(DOMAIN + "_previous", {})[self.entry.entry_id] = list(self.selected)
 
+    def _device_info(self, entity_id):
+        mapping = self.device_mappings.get(entity_id, {})
+        identifier = mapping.get("identifier", "").strip()
+        if identifier:
+            return {"identifiers": [identifier], "name": mapping.get("name") or identifier}
+        return {"identifiers": [f"ha_bridge_{self.entry.entry_id}"], "name": "HA MQTT Bridge"}
+
     def _publish_entity(self, entity_id):
         if not self._connected:
             return
@@ -139,7 +147,7 @@ class BridgePublisher:
             "availability_mode": "all",
             "payload_available": "online",
             "payload_not_available": "offline",
-            "device": {"identifiers": [f"ha_bridge_{self.entry.entry_id}"], "name": "HA MQTT Bridge"},
+            "device": self._device_info(entity_id),
         }
         if domain == "binary_sensor":
             payload.update({"payload_on": "on", "payload_off": "off"})
